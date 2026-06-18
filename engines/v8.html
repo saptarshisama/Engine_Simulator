@@ -505,7 +505,7 @@
                     });
                 gui.add(this.params, 'autoRotate').name('Auto Rotate');
                 gui.add(this.params, 'wireframe').name('Wireframe')
-                    .onChange(v => this.scene.traverse(c => { if (c.isMesh && c.material && c.material !== M.flame) c.material.wireframe = v; }));
+                    .onChange(v => this.scene.traverse(c => { if (c.isMesh && c.material) c.material.wireframe = v; }));
             }
 
             onResize() {

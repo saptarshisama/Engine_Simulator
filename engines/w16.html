@@ -269,7 +269,7 @@
                     GLASS_MATS.forEach(m => { m.opacity = 0.12 + 0.12 * o; m.needsUpdate = true; });
                 });
                 gui.add(this.params, 'autoRotate').name('Auto Rotate');
-                gui.add(this.params, 'wireframe').name('Wireframe').onChange(v => this.scene.traverse(c => { if (c.isMesh && c.material && !c.material.blending) c.material.wireframe = v; }));
+                gui.add(this.params, 'wireframe').name('Wireframe').onChange(v => this.scene.traverse(c => { if (c.isMesh && c.material) c.material.wireframe = v; }));
             }
             onResize() {
                 this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
