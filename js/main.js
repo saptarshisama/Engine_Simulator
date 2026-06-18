@@ -23,27 +23,19 @@ document.addEventListener('DOMContentLoaded', () => {
     function applyCollapsed(collapsed) {
         sidebar.classList.toggle('collapsed', collapsed);
         toggleBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
-        toggleBtn.setAttribute('title', collapsed ? 'Expand' : 'Collapse');
-        toggleBtn.querySelector('svg').innerHTML = collapsed
-            ? '<path d="M13 17l5-5-5-5M6 17l5-5-5-5" />'
-            : '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" />';
+        toggleBtn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
     }
 
-    /* ── Icons by engine type ── */
-    const getIcon = (type) => {
-        const t = (type || '').toLowerCase();
-        if (t.includes('radial')) // hub + spokes
-            return svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>');
-        if (t.includes('w')) // four banks
-            return svg('<path d="M3 21l3-12M9 21L8 7M15 21l1-14M21 21l-3-12M12 21V5"/>');
-        if (t.includes('external')) // flame
-            return svg('<path d="M12 2c1 4 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 2-4 0 2 2 2 2 0-1-2-1-4 0-5z"/>');
-        // generic piston block
-        return svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M9 3v18M15 3v18"/>');
+    /* ── Cylinder-count badge per engine ── */
+    const getBadge = (engine) => {
+        if (engine.badge) return engine.badge;            // explicit override wins
+        const id = (engine.id || '').toLowerCase();
+        const map = { v8: 'V8', i6: 'I6', inline6: 'I6', v12: 'V12', radial9: 'R9', w16: 'W16', stirling: 'STR', steam: 'STM' };
+        if (map[id]) return map[id];
+        const m = (engine.name || '').match(/([VIWR])\s?-?\s?(\d{1,2})/i);
+        return m ? (m[1] + m[2]).toUpperCase() : '·';
     };
-    function svg(inner) {
-        return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${inner}</svg>`;
-    }
 
     if (!engines.length) {
         engineList.innerHTML = '<li class="empty-msg">No engines found.</li>';
@@ -61,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
         li.dataset.search = (engine.name + ' ' + engine.type + ' ' + engine.description).toLowerCase();
 
         li.innerHTML = `
-            <span class="item-icon">${getIcon(engine.type)}</span>
+            <span class="item-badge">${getBadge(engine)}</span>
             <span class="engine-meta">
                 <span class="engine-name">${engine.name}</span>
                 <span class="engine-sub">${engine.type}</span>

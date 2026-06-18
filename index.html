@@ -16,40 +16,36 @@
         <nav id="sidebar" aria-label="Engine Selection">
 
             <div class="rail-header">
-                <div class="logo-area">
-                    <span class="logo-text">&gt; ENGINESIM</span>
-                </div>
-                <button id="toggle-btn" class="toggle-btn" aria-label="Collapse sidebar" title="Collapse">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" />
+                <button id="toggle-btn" class="toggle-btn" aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="3" y1="6" x2="21" y2="6" />
+                        <line x1="3" y1="12" x2="21" y2="12" />
+                        <line x1="3" y1="18" x2="21" y2="18" />
                     </svg>
                 </button>
+                <div class="logo-area">
+                    <span class="logo-text">ENGINESIM</span>
+                    <span class="logo-ver">v2.0</span>
+                </div>
             </div>
 
             <div class="rail-controls">
                 <div class="search-box">
-                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
-                    <input id="engine-search" type="text" placeholder="SEARCH_ENGINE..." aria-label="Search engines" autocomplete="off">
-                </div>
-                <div class="user-profile">
-                    <div class="avatar">SS</div>
-                    <div class="user-info">
-                        <span class="user-name">Saptarshi Samanta</span>
-                        <span class="user-role">// Creator</span>
-                    </div>
+                    <span class="search-prompt">/</span>
+                    <input id="engine-search" type="text" placeholder="filter engines" aria-label="Search engines" autocomplete="off">
                 </div>
             </div>
 
             <!-- Engine List -->
+            <div class="list-label">ENGINE LIBRARY</div>
             <ul id="engine-list" aria-label="Available engines">
                 <!-- Populated by JS -->
             </ul>
 
             <div class="sidebar-footer">
-                SYS::READY | <span id="clock-sidebar">00:00:00</span>
+                <div class="stat-row"><span class="stat-k">STATUS</span><span class="stat-v ok" id="sys-status">READY</span></div>
+                <div class="stat-row"><span class="stat-k">RENDERER</span><span class="stat-v">WEBGL</span></div>
+                <div class="stat-row"><span class="stat-k">CLOCK</span><span class="stat-v" id="clock-sidebar">00:00:00</span></div>
             </div>
         </nav>
 

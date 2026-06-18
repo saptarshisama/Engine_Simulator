@@ -4,82 +4,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>V12 Engine Simulation</title>
+    <title>60° V12 Engine Simulation</title>
     <style>
-        body {
-            margin: 0;
-            overflow: hidden;
-            background: #060a06;
-            color: #33ff00;
-            font-family: 'Courier New', monospace;
-        }
-
-        #info {
-            position: absolute;
-            top: 10px;
-            width: 100%;
-            text-align: center;
-            pointer-events: none;
-            z-index: 10;
-        }
-
-        #info h1 {
-            font-size: 1.1rem;
-            color: #33ff00;
-            letter-spacing: 2px;
-            margin: 0;
-            text-shadow: 0 0 8px #33ff00;
-        }
-
-        #info p {
-            color: #1ea300;
-            font-size: .85rem;
-            margin: 4px 0 0;
-        }
-
-        #loading {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 1.4rem;
-            color: #33ff00;
-            text-shadow: 0 0 8px #33ff00;
-            transition: opacity 0.5s;
-        }
-
-        #dyno-panel {
-            position: absolute;
-            bottom: 20px;
-            right: 20px;
-            width: 320px;
-            height: 150px;
-            background: rgba(0, 0, 0, .88);
-            border: 1px solid #1ea300;
-            box-shadow: 0 0 14px rgba(51, 255, 0, .18);
-            padding: 8px;
-            pointer-events: none;
-        }
-
-        #dyno-canvas {
-            width: 100%;
-            height: 100%;
-        }
-
-        .label {
-            position: absolute;
-            font-size: 12px;
-            color: #aaa;
-        }
+        body { margin: 0; overflow: hidden; background: #060a06; color: #33ff00; font-family: 'Courier New', monospace; }
+        #info { position: absolute; top: 10px; width: 100%; text-align: center; pointer-events: none; z-index: 10; }
+        #info h1 { font-size: 1.1rem; color: #33ff00; letter-spacing: 2px; margin: 0; text-shadow: 0 0 8px #33ff00; }
+        #info p { color: #1ea300; font-size: .85rem; margin: 4px 0 0; }
+        #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 1.4rem; color: #33ff00; text-shadow: 0 0 8px #33ff00; transition: opacity 0.5s; }
+        #dyno-panel { position: absolute; bottom: 20px; right: 20px; width: 320px; height: 150px; background: rgba(0, 0, 0, .88); border: 1px solid #1ea300; box-shadow: 0 0 14px rgba(51, 255, 0, .18); padding: 8px; pointer-events: none; }
+        #dyno-canvas { width: 100%; height: 100%; }
     </style>
-    <!-- Import Map for Three.js and Addons -->
     <script type="importmap">
-        {
-            "imports": {
-                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-            }
-        }
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
     </script>
     <script src="../js/sim-core.js"></script>
 </head>
@@ -90,10 +26,7 @@
         <p>Firing Order: 1-7-5-11-3-9-6-12-2-8-4-10</p>
     </div>
     <div id="loading">Initializing Simulation...</div>
-
-    <div id="dyno-panel">
-        <canvas id="dyno-canvas"></canvas>
-    </div>
+    <div id="dyno-panel"><canvas id="dyno-canvas"></canvas></div>
 
     <script type="module">
         import * as THREE from 'three';
@@ -102,711 +35,254 @@
         import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
         import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
         import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-
-        // --- Constants & Specs ---
+        /* 60° V12: 6 cylinders per bank, banks at ±30° from vertical. */
         const SPECS = {
-            bore: 3.5, // Smaller bore for V12
-            stroke: 3.0, // Short stroke for high RPM
-            rodLength: 5.5,
-            crankRadius: 1.5, // stroke / 2
-            bankAngle: 60 * (Math.PI / 180), // 60 degrees
-            deckHeight: 8.5,
-            rodWidth: 0.7,
-            cylinderSpacing: 3.8,
+            bore: 3.4, stroke: 3.0, rodLength: 5.6, crankRadius: 1.5,
+            halfBank: 30 * Math.PI / 180,   // 60° included angle
+            deckHeight: 6.6, cylinderSpacing: 3.7, rodWidth: 0.8,
         };
+        const PIN_Z = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map(m => m * SPECS.cylinderSpacing);
+        const BANK_LEN = 6 * SPECS.cylinderSpacing + 1.4;
 
-        // --- Materials ---
-        const MATERIALS = {
-            aluminum: new THREE.MeshStandardMaterial({
-                color: 0xeeeeee, roughness: 0.3, metalness: 0.6, name: 'Aluminum'
-            }),
-            steel: new THREE.MeshStandardMaterial({
-                color: 0xaaaaaa, roughness: 0.4, metalness: 0.8, name: 'Steel'
-            }),
-            chrome: new THREE.MeshStandardMaterial({
-                color: 0xffffff, roughness: 0.1, metalness: 1.0, name: 'Chrome'
-            }),
-            glass: new THREE.MeshPhysicalMaterial({
-                color: 0xffffff, transmission: 0.98, opacity: 0.15, transparent: true,
-                roughness: 0.0, metalness: 0.1, thickness: 0.5, side: THREE.DoubleSide, name: 'Glass'
-            }),
-            combustion: new THREE.MeshBasicMaterial({
-                color: 0x00aaff, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, name: 'CombustionGas' // Blue flame for high performance
-            }),
-            castIron: new THREE.MeshStandardMaterial({
-                color: 0x333333, roughness: 0.9, metalness: 0.4, name: 'CastIron'
-            }),
-            headMaterial: new THREE.MeshStandardMaterial({
-                color: 0x999999, roughness: 0.5, metalness: 0.5, name: 'HeadAluminum'
-            }),
-            boltMaterial: new THREE.MeshStandardMaterial({
-                color: 0x333333, roughness: 0.5, metalness: 0.8, name: 'BoltSteel'
-            }),
-            sparkPlugCeramic: new THREE.MeshStandardMaterial({
-                color: 0xffffff, roughness: 0.2, metalness: 0.0, name: 'Ceramic'
-            }),
-            valveCoverGold: new THREE.MeshStandardMaterial({
-                color: 0xaa8800, roughness: 0.3, metalness: 0.8, name: 'ValveCoverGold'
-            }),
-            exhaustMat: new THREE.MeshStandardMaterial({
-                color: 0x885533, roughness: 0.7, metalness: 0.6, name: 'Exhaust'
-            }),
-            engineBlock: new THREE.MeshStandardMaterial({
-                color: 0x222222, roughness: 0.9, metalness: 0.4, transparent: true, opacity: 0.15, name: 'EngineBlock'
-            })
+        const M = {
+            blockAlu:  new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.6,  metalness: 0.85 }),
+            castAlu:   new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.5,  metalness: 0.8 }),
+            head:      new THREE.MeshStandardMaterial({ color: 0xa6abb0, roughness: 0.55, metalness: 0.8 }),
+            cover:     new THREE.MeshStandardMaterial({ color: 0xb38600, roughness: 0.32, metalness: 0.75 }), // gold cam covers
+            steel:     new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.3,  metalness: 0.95 }),
+            chrome:    new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.05, metalness: 1.0 }),
+            darkSteel: new THREE.MeshStandardMaterial({ color: 0x55595e, roughness: 0.45, metalness: 0.9 }),
+            iron:      new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.82, metalness: 0.5 }),
+            header:    new THREE.MeshStandardMaterial({ color: 0xdadee2, roughness: 0.22, metalness: 1.0 }),
+            ceramic:   new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.35, metalness: 0.0 }),
+            bolt:      new THREE.MeshStandardMaterial({ color: 0x70757a, roughness: 0.4,  metalness: 0.9 }),
+            glass:     new THREE.MeshStandardMaterial({ color: 0xbfe0ff, opacity: 0.18, transparent: true, roughness: 0.1, metalness: 0.0, side: THREE.DoubleSide, depthWrite: false }),
+            flame:     new THREE.MeshBasicMaterial({ color: 0x55ccff, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending }),
         };
+        const GLASS_MATS = [M.glass];
+        const SHELL_MATS = [M.blockAlu, M.head, M.cover, M.castAlu];
 
-        // --- Classes ---
+        function mesh(geo, mat, x = 0, y = 0, z = 0) {
+            const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+            m.castShadow = true; m.receiveShadow = true; return m;
+        }
 
         class Crankshaft {
             constructor(scene) {
-                this.group = new THREE.Group();
-                this.scene = scene;
-                this.createGeometry();
-                this.scene.add(this.group);
-            }
-
-            createGeometry() {
-                const { crankRadius, rodWidth, cylinderSpacing } = SPECS;
-                const mainJournalRadius = 1.1;
-                const pinRadius = 0.9;
-                const webThickness = 0.5;
-
-                // Material
-                const mat = MATERIALS.castIron;
-                const pinMat = MATERIALS.chrome;
-
-                // Counterweight Shape
-                const shape = new THREE.Shape();
-                shape.moveTo(0, mainJournalRadius);
-                shape.lineTo(1.2, mainJournalRadius);
-                shape.lineTo(2.0, -1.2);
-                shape.absarc(0, -1.2, 2.0, 0, Math.PI, true);
-                shape.lineTo(-2.0, -1.2);
-                shape.lineTo(-1.2, mainJournalRadius);
-                shape.lineTo(0, mainJournalRadius);
-
-                const extrudeSettings = { depth: webThickness, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2 };
-                const webGeo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-                webGeo.translate(0, 0, -webThickness / 2);
-
-                const addThrow = (angle, zPos) => {
-                    const throwGroup = new THREE.Group();
-                    const pinLen = rodWidth * 2 + 0.2;
-                    const pinGeo = new THREE.CylinderGeometry(pinRadius, pinRadius, pinLen, 32);
-                    const pin = new THREE.Mesh(pinGeo, pinMat);
-                    pin.rotation.x = Math.PI / 2;
-                    pin.position.set(0, crankRadius, 0);
-                    throwGroup.add(pin);
-
-                    const web1 = new THREE.Mesh(webGeo, mat);
-                    web1.position.set(0, 0, -pinLen / 2 - webThickness / 2 + 0.1);
-                    web1.rotation.z = Math.PI;
-                    throwGroup.add(web1);
-
-                    const web2 = new THREE.Mesh(webGeo, mat);
-                    web2.position.set(0, 0, pinLen / 2 + webThickness / 2 - 0.1);
-                    web2.rotation.z = Math.PI;
-                    throwGroup.add(web2);
-
-                    throwGroup.rotation.z = angle;
-                    throwGroup.position.z = zPos;
-                    this.group.add(throwGroup);
-                };
-
-                // V12 Crank Layout (Standard 60 degree V12 uses 120 degree firing intervals)
-                // Throws are at 0, 120, 240.
-                // Layout: 1-6, 2-5, 3-4 symmetry
-                const throwAngles = [
-                    0,              // 1
-                    Math.PI * 2 / 3,  // 2 (120)
-                    Math.PI * 4 / 3,  // 3 (240)
-                    Math.PI * 4 / 3,  // 4 (240)
-                    Math.PI * 2 / 3,  // 5 (120)
-                    0               // 6
-                ];
-
-                const startZ = -2.5 * cylinderSpacing;
-
-                for (let i = 0; i < 6; i++) {
-                    addThrow(throwAngles[i], startZ + i * cylinderSpacing);
-                }
-
-                // Snout
-                const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3, 32), mat);
-                snout.rotation.x = Math.PI / 2;
-                snout.position.z = startZ - 2;
-                this.group.add(snout);
-
-                // Flange
-                const flange = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 0.5, 32), mat);
-                flange.rotation.x = Math.PI / 2;
-                flange.position.z = startZ + 5 * cylinderSpacing + 2;
-                this.group.add(flange);
-            }
-
-            update(angle) {
-                this.group.rotation.z = angle;
-            }
-        }
-
-        class PistonAssembly {
-            constructor(scene, cylinderIndex, bankSide, zOffset, pinIndex, pinAngleOffset) {
-                this.scene = scene;
-                this.index = cylinderIndex;
-                this.bankSide = bankSide;
-                this.zOffset = zOffset;
-                this.pinIndex = pinIndex;
-                this.pinAngleOffset = pinAngleOffset;
-
-                this.group = new THREE.Group();
-                this.rodGroup = new THREE.Group();
-                this.pistonGroup = new THREE.Group();
-
-                this.scene.add(this.group);
-                this.group.add(this.rodGroup);
-                this.group.add(this.pistonGroup);
-
-                // V12 Bank Angle
-                const bankAngle = bankSide === 'left' ? SPECS.bankAngle / 2 : -SPECS.bankAngle / 2;
-                this.group.position.z = zOffset;
-
-                this.createGeometry();
-            }
-
-            createGeometry() {
-                // Piston Head
-                const pistonMat = MATERIALS.aluminum;
-                const pistonGeo = new THREE.CylinderGeometry(SPECS.bore / 2, SPECS.bore / 2, 2.0, 32);
-                const piston = new THREE.Mesh(pistonGeo, pistonMat);
-                piston.position.y = 0;
-                this.pistonGroup.add(piston);
-
-                // Rings
-                const ringGeo = new THREE.TorusGeometry(SPECS.bore / 2 + 0.02, 0.04, 8, 64);
-                for (let i = 0; i < 2; i++) {
-                    const ring = new THREE.Mesh(ringGeo, MATERIALS.chrome);
-                    ring.rotation.x = Math.PI / 2;
-                    ring.position.y = 0.4 - i * 0.25;
-                    this.pistonGroup.add(ring);
-                }
-
-                // Wrist Pin
-                const wristPinGeo = new THREE.CylinderGeometry(0.35, 0.35, SPECS.bore - 0.5, 16);
-                const wristPin = new THREE.Mesh(wristPinGeo, MATERIALS.steel);
-                wristPin.rotation.z = Math.PI / 2;
-                wristPin.position.y = -0.3;
-                this.pistonGroup.add(wristPin);
-
-                // Connecting Rod
-                const rodLen = SPECS.rodLength;
-                const rodGeo = new THREE.BoxGeometry(0.5, rodLen, 0.35);
-                const rod = new THREE.Mesh(rodGeo, MATERIALS.steel);
-                rod.position.y = rodLen / 2;
-
-                const bigEndGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.7, 32);
-                const bigEnd = new THREE.Mesh(bigEndGeo, MATERIALS.steel);
-                bigEnd.rotation.z = Math.PI / 2;
-                bigEnd.position.y = 0;
-
-                const smallEndGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.7, 32);
-                const smallEnd = new THREE.Mesh(smallEndGeo, MATERIALS.steel);
-                smallEnd.rotation.z = Math.PI / 2;
-                smallEnd.position.y = rodLen;
-
-                this.rodGroup.add(rod);
-                this.rodGroup.add(bigEnd);
-                this.rodGroup.add(smallEnd);
-
-                // Bolts
-                const boltGeo = new THREE.CylinderGeometry(0.12, 0.12, 1.4, 8);
-                const bolt1 = new THREE.Mesh(boltGeo, MATERIALS.chrome);
-                bolt1.position.set(0.7, 0, 0);
-                bolt1.rotation.x = Math.PI / 2;
-                this.rodGroup.add(bolt1);
-
-                const bolt2 = new THREE.Mesh(boltGeo, MATERIALS.chrome);
-                bolt2.position.set(-0.7, 0, 0);
-                bolt2.rotation.x = Math.PI / 2;
-                this.rodGroup.add(bolt2);
-            }
-
-            update(crankAngle) {
+                this.group = new THREE.Group(); scene.add(this.group);
                 const r = SPECS.crankRadius;
-                const l = SPECS.rodLength;
-                const theta = crankAngle + this.pinAngleOffset;
-                const bankAngle = this.bankSide === 'left' ? SPECS.bankAngle / 2 : -SPECS.bankAngle / 2;
+                const cw = new THREE.Shape();
+                cw.absarc(0, 0, 2.0, Math.PI * 0.12, Math.PI * 0.88, false);
+                cw.lineTo(0.9, r + 0.1); cw.lineTo(-0.9, r + 0.1);
+                const cwGeo = new THREE.ExtrudeGeometry(cw, { depth: 0.5, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2 });
+                cwGeo.translate(0, 0, -0.25);
+                const mainGeo = new THREE.CylinderGeometry(0.95, 0.95, 1.1, 26);
+                const pinGeo = new THREE.CylinderGeometry(0.75, 0.75, SPECS.rodWidth * 2 + 0.4, 22);
+                // mains around throws
+                const mz = [PIN_Z[0] - 2.0]; for (let i = 0; i < 5; i++) mz.push((PIN_Z[i] + PIN_Z[i + 1]) / 2); mz.push(PIN_Z[5] + 2.0);
+                mz.forEach(z => { const j = mesh(mainGeo, M.iron, 0, 0, z); j.rotation.x = Math.PI / 2; this.group.add(j); });
+                // 60° V12 throws at 60° spacing
+                const throwAngle = [0, 4, 2, 5, 1, 3].map(k => k * 60 * Math.PI / 180);
+                PIN_Z.forEach((z, i) => {
+                    const t = new THREE.Group(); t.position.z = z; t.rotation.z = throwAngle[i];
+                    const pin = mesh(pinGeo, M.steel, 0, r, 0); pin.rotation.x = Math.PI / 2; t.add(pin);
+                    [-1, 1].forEach(s => t.add(mesh(cwGeo, M.iron, 0, 0, s * (SPECS.rodWidth + 0.3))));
+                    this.group.add(t);
+                });
+                const damper = mesh(new THREE.CylinderGeometry(2.0, 2.0, 0.8, 36), M.darkSteel, 0, 0, PIN_Z[0] - 3.2); damper.rotation.x = Math.PI / 2; this.group.add(damper);
+                const flywheel = mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.7, 48), M.darkSteel, 0, 0, PIN_Z[5] + 2.8); flywheel.rotation.x = Math.PI / 2; this.group.add(flywheel);
+            }
+            update(a) { this.group.rotation.z = a; }
+        }
 
-                const localTheta = theta - bankAngle;
-
-                const sinA = Math.sin(localTheta);
-                const cosA = Math.cos(localTheta);
-
-                const pistonY = r * cosA + Math.sqrt(l * l - r * r * sinA * sinA);
-                this.pistonGroup.position.y = pistonY;
-
-                const pinLocalX = -r * sinA;
-                const pinLocalY = r * cosA;
-                this.rodGroup.position.set(pinLocalX, pinLocalY, 0);
-
-                const dx = -pinLocalX;
-                const dy = pistonY - pinLocalY;
-                const rodAngle = Math.atan2(dy, dx) - Math.PI / 2;
-                this.rodGroup.rotation.z = rodAngle;
+        class Piston {
+            constructor(parent) {
+                this.rodGroup = new THREE.Group(); this.pistonGroup = new THREE.Group();
+                parent.add(this.rodGroup); parent.add(this.pistonGroup);
+                const b = SPECS.bore / 2;
+                this.pistonGroup.add(mesh(new THREE.CylinderGeometry(b - 0.05, b - 0.05, 1.9, 32), M.castAlu));
+                for (let i = 0; i < 3; i++) { const ring = mesh(new THREE.TorusGeometry(b - 0.02, 0.05, 8, 44), M.chrome, 0, 0.6 - i * 0.24, 0); ring.rotation.x = Math.PI / 2; this.pistonGroup.add(ring); }
+                const wp = mesh(new THREE.CylinderGeometry(0.3, 0.3, b * 1.4, 16), M.steel, 0, -0.45, 0); wp.rotation.z = Math.PI / 2; this.pistonGroup.add(wp);
+                const L = SPECS.rodLength;
+                this.rodGroup.add(mesh(new THREE.BoxGeometry(0.6, L - 1.2, 0.4), M.steel, 0, L / 2, 0));
+                const big = mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.85, 26), M.steel); big.rotation.x = Math.PI / 2; this.rodGroup.add(big);
+                const small = mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.6, 18), M.steel, 0, L, 0); small.rotation.x = Math.PI / 2; this.rodGroup.add(small);
+            }
+            update(localTheta, explodeY) {
+                const r = SPECS.crankRadius, L = SPECS.rodLength;
+                const s = Math.sin(localTheta), c = Math.cos(localTheta);
+                const py = r * c + Math.sqrt(L * L - r * r * s * s);
+                this.pistonGroup.position.set(-r * s, py + explodeY, 0);
+                const pinX = -r * s, pinY = r * c;
+                this.rodGroup.position.set(pinX, pinY, 0);
+                this.rodGroup.rotation.z = Math.atan2(py - pinY, -pinX) - Math.PI / 2;
             }
         }
 
-        class CylinderUnit {
-            constructor(scene, config) {
-                this.scene = scene;
-                this.config = config;
+        class Bank {
+            constructor(scene, side, cyl) {
+                this.side = side; this.cylCfg = cyl;
+                this.group = new THREE.Group(); this.group.rotation.z = side * SPECS.halfBank; scene.add(this.group);
+                const b = SPECS.bore / 2, D = SPECS.deckHeight;
+                this.headGroup = new THREE.Group(); this.group.add(this.headGroup);
+                this.pistons = []; this.flashes = []; this.lights = [];
 
-                this.group = new THREE.Group();
-                this.scene.add(this.group);
+                cyl.forEach(cfg => {
+                    const linerH = SPECS.crankRadius * 2 + 2.6, linerCY = SPECS.rodLength + 0.2;
+                    this.group.add(mesh(new THREE.CylinderGeometry(b + 0.12, b + 0.12, linerH, 34, 1, true), M.glass, 0, linerCY, cfg.z));
+                    const pTilt = new THREE.Group(); pTilt.position.z = cfg.z; this.group.add(pTilt);
+                    this.pistons.push(new Piston(pTilt));
+                    const flash = mesh(new THREE.CylinderGeometry(b, b, 0.7, 22), M.flame.clone(), 0, D - 0.3, cfg.z); this.group.add(flash); this.flashes.push(flash);
+                    const light = new THREE.PointLight(0x55ccff, 0, 5); light.position.set(0, D - 0.3, cfg.z); this.group.add(light); this.lights.push(light);
+                });
 
-                const bankAngle = config.bank === 'left' ? SPECS.bankAngle / 2 : -SPECS.bankAngle / 2;
-                this.group.rotation.z = bankAngle;
-                this.group.position.z = config.z;
+                this.headGroup.add(mesh(new THREE.BoxGeometry(SPECS.bore + 1.4, 1.8, BANK_LEN), M.head, 0, D + 0.9, 0));
+                // gold cam cover (rounded)
+                const cw = SPECS.bore + 1.0;
+                const sh = new THREE.Shape();
+                sh.moveTo(-cw / 2, 0); sh.lineTo(cw / 2, 0); sh.lineTo(cw / 2, 0.8);
+                sh.quadraticCurveTo(cw / 2, 1.5, cw / 2 - 0.6, 1.5); sh.lineTo(-cw / 2 + 0.6, 1.5);
+                sh.quadraticCurveTo(-cw / 2, 1.5, -cw / 2, 0.8); sh.lineTo(-cw / 2, 0);
+                const cg = new THREE.ExtrudeGeometry(sh, { depth: BANK_LEN - 0.5, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+                cg.translate(0, 0, -(BANK_LEN - 0.5) / 2);
+                this.headGroup.add(mesh(cg, M.cover, 0, D + 1.8, 0));
+                cyl.forEach(cfg => {
+                    const pg = new THREE.Group(); pg.position.set((SPECS.bore + 1.4) / 2 + 0.2, D + 1.0, cfg.z); pg.rotation.z = -side * 0.4; this.headGroup.add(pg);
+                    pg.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.9, 14), M.ceramic, 0, 0.6, 0));
+                    pg.add(mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.4, 6), M.darkSteel, 0, 0.1, 0));
+                });
 
-                this.pistonAssembly = new PistonAssembly(
-                    this.group,
-                    config.index,
-                    config.bank,
-                    0,
-                    config.pinIndex,
-                    config.pinAngle
-                );
-
-                this.createGeometry();
+                // velocity-stack intake trumpets along the inner edge (V12 signature look)
+                this.headerGroup = new THREE.Group(); this.group.add(this.headerGroup);
+                cyl.forEach(cfg => {
+                    const start = new THREE.Vector3((SPECS.bore + 1.4) / 2 + 0.3, D + 0.9, cfg.z);
+                    const curve = new THREE.CatmullRomCurve3([
+                        start, start.clone().add(new THREE.Vector3(1.2, -0.3, 0)),
+                        start.clone().add(new THREE.Vector3(2.0, -2.0, cfg.z > 0 ? -0.5 : 0.5)),
+                        new THREE.Vector3((SPECS.bore + 1.4) / 2 + 1.7, D - 4.0, 0),
+                    ]);
+                    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 22, 0.26, 12, false), M.header);
+                    tube.castShadow = true; this.headerGroup.add(tube);
+                });
+                this.headerGroup.add(mesh(new THREE.CylinderGeometry(0.6, 0.45, 2.0, 18), M.header, (SPECS.bore + 1.4) / 2 + 1.7, D - 5.0, 0));
             }
-
-            createGeometry() {
-                // Glass Cylinder Liner
-                const glassGeo = new THREE.CylinderGeometry(SPECS.bore / 2 + 0.1, SPECS.bore / 2 + 0.1, SPECS.stroke + 2, 32, 1, true);
-                this.glass = new THREE.Mesh(glassGeo, MATERIALS.glass);
-                this.glass.position.y = SPECS.deckHeight - (SPECS.stroke + 2) / 2;
-                this.group.add(this.glass);
-
-                // Combustion Chamber / Flash
-                const flashGeo = new THREE.CylinderGeometry(SPECS.bore / 2, SPECS.bore / 2, 1, 32);
-                this.flash = new THREE.Mesh(flashGeo, MATERIALS.combustion);
-                this.flash.position.y = SPECS.deckHeight - 0.5;
-                this.group.add(this.flash);
-
-                // Combustion Light
-                this.combustionLight = new THREE.PointLight(0x00aaff, 0, 5);
-                this.combustionLight.position.y = SPECS.deckHeight - 0.5;
-                this.group.add(this.combustionLight);
-
-                // Cylinder Head
-                this.createHead();
-
-                // Exhaust Header
-                this.createExhaust();
-            }
-
-            createHead() {
-                this.headGroup = new THREE.Group();
-                this.headGroup.position.y = SPECS.deckHeight;
-                this.group.add(this.headGroup);
-
-                // Main Head Block
-                const headSize = SPECS.bore + 0.8;
-                const headHeight = 1.8;
-                const headGeo = new THREE.BoxGeometry(headSize, headHeight, headSize);
-                const head = new THREE.Mesh(headGeo, MATERIALS.headMaterial);
-                head.position.y = headHeight / 2;
-                this.headGroup.add(head);
-
-                // Valve Cover (Gold/Titanium)
-                const coverWidth = headSize - 0.2;
-                const coverLen = headSize - 0.2;
-                const coverHeight = 1.2;
-
-                const coverShape = new THREE.Shape();
-                coverShape.moveTo(-coverWidth / 2, 0);
-                coverShape.lineTo(coverWidth / 2, 0);
-                coverShape.lineTo(coverWidth / 2 - 0.2, coverHeight);
-                coverShape.lineTo(-coverWidth / 2 + 0.2, coverHeight);
-                coverShape.lineTo(-coverWidth / 2, 0);
-
-                const coverExtrude = { depth: coverLen, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 3 };
-                const coverGeo = new THREE.ExtrudeGeometry(coverShape, coverExtrude);
-                coverGeo.translate(0, 0, -coverLen / 2);
-
-                const cover = new THREE.Mesh(coverGeo, MATERIALS.valveCoverGold);
-                cover.position.y = headHeight;
-                cover.rotation.y = Math.PI / 2;
-                this.headGroup.add(cover);
-
-                // Spark Plug
-                this.createSparkPlug(this.headGroup, headHeight);
-            }
-
-            createSparkPlug(parent, yOffset) {
-                const plugGroup = new THREE.Group();
-                plugGroup.position.y = yOffset;
-                plugGroup.rotation.z = 0.2;
-                parent.add(plugGroup);
-
-                // Hex nut
-                const hexGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.4, 6);
-                const hex = new THREE.Mesh(hexGeo, MATERIALS.steel);
-                hex.position.y = 0.2;
-                plugGroup.add(hex);
-
-                // Ceramic Insulator
-                const ceramicGeo = new THREE.CylinderGeometry(0.25, 0.25, 1.2, 16);
-                const ceramic = new THREE.Mesh(ceramicGeo, MATERIALS.sparkPlugCeramic);
-                ceramic.position.y = 1.0;
-                plugGroup.add(ceramic);
-            }
-
-            createExhaust() {
-                // Snakepit Headers
-                const pipePath = new THREE.CurvePath();
-
-                class ExhaustCurve extends THREE.Curve {
-                    constructor(scale = 1) {
-                        super();
-                        this.scale = scale;
-                    }
-                    getPoint(t) {
-                        // Complex snake shape
-                        const tx = -2.0 - t * 4;
-                        const ty = SPECS.deckHeight + 0.5 - t * 1 - Math.sin(t * Math.PI * 2) * 1.5;
-                        const tz = Math.cos(t * Math.PI) * 1.5;
-                        return new THREE.Vector3(tx, ty, tz);
-                    }
-                }
-
-                const tubeGeo = new THREE.TubeGeometry(new ExhaustCurve(), 24, 0.7, 8, false);
-                const tube = new THREE.Mesh(tubeGeo, MATERIALS.exhaustMat);
-                this.group.add(tube);
-            }
-
-            update(crankAngle, explodedAmount) {
-                this.pistonAssembly.update(crankAngle);
-
-                // Firing Animation
-                let cycleAngle = (crankAngle * (180 / Math.PI) + this.config.fireOffset) % 720;
-                if (cycleAngle < 0) cycleAngle += 720;
-
-                if (cycleAngle >= 0 && cycleAngle < 60) {
-                    const intensity = 1 - cycleAngle / 60;
-                    this.flash.material.opacity = 0.8 * intensity;
-                    this.combustionLight.intensity = 8.0 * intensity;
-                } else {
-                    this.flash.material.opacity = 0;
-                    this.combustionLight.intensity = 0;
-                }
-
-                if (this.headGroup) {
-                    this.headGroup.position.y = SPECS.deckHeight + explodedAmount * 2;
-                }
+            update(crankAngle, explodeY) {
+                const bankRef = this.side * SPECS.halfBank;
+                this.cylCfg.forEach((cfg, i) => {
+                    this.pistons[i].update(crankAngle + cfg.pinAngle - bankRef, explodeY);
+                    let cyc = ((crankAngle * 180 / Math.PI) + cfg.fireOffset) % 720; if (cyc < 0) cyc += 720;
+                    if (cyc < 50) { const k = 1 - cyc / 50; this.flashes[i].material.opacity = 0.8 * k; this.lights[i].intensity = 6 * k; }
+                    else { this.flashes[i].material.opacity = 0; this.lights[i].intensity = 0; }
+                });
+                this.headGroup.position.y = explodeY * 2.0;
+                this.headerGroup.position.y = -explodeY * 1.4;
             }
         }
 
-        class EngineBlock {
+        class Block {
             constructor(scene) {
-                this.scene = scene;
-                this.createGeometry();
+                this.group = new THREE.Group(); scene.add(this.group);
+                const D = SPECS.deckHeight, ha = SPECS.halfBank;
+                const dx = D * Math.sin(ha), dy = D * Math.cos(ha);
+                const s = new THREE.Shape();
+                s.moveTo(-2.8, -1.4); s.lineTo(-3.1, dy * 0.5);
+                s.lineTo(-(dx + 2.1), dy - 1.0); s.lineTo(-(dx - 0.4), dy + 0.4);
+                s.lineTo(0, dy * 0.7); s.lineTo(dx - 0.4, dy + 0.4); s.lineTo(dx + 2.1, dy - 1.0);
+                s.lineTo(3.1, dy * 0.5); s.lineTo(2.8, -1.4); s.lineTo(0, -1.9); s.lineTo(-2.8, -1.4);
+                const geo = new THREE.ExtrudeGeometry(s, { depth: BANK_LEN, bevelEnabled: false }); geo.translate(0, 0, -BANK_LEN / 2);
+                this.group.add(mesh(geo, M.blockAlu));
+                this.group.add(mesh(new THREE.BoxGeometry(4.4, 2.2, BANK_LEN * 0.78), M.darkSteel, 0, -2.8, 0)); // oil pan
+                this.group.add(mesh(new THREE.BoxGeometry(3.4, 1.3, BANK_LEN * 0.42), M.darkSteel, 0, -3.7, BANK_LEN * 0.1)); // sump
+                // central intake plenum in the valley
+                this.intake = new THREE.Group(); this.group.add(this.intake);
+                this.intake.add(mesh(new THREE.BoxGeometry(2.4, 1.6, BANK_LEN * 0.84), M.castAlu, 0, dy * 0.7 + 0.9, 0));
             }
-
-            createGeometry() {
-                const length = 6 * SPECS.cylinderSpacing + 2;
-                const shape = new THREE.Shape();
-
-                shape.moveTo(0, -2);
-
-                const deckDist = SPECS.deckHeight;
-                const bankAng = SPECS.bankAngle / 2;
-
-                const deckX = deckDist * Math.sin(bankAng);
-                const deckY = deckDist * Math.cos(bankAng);
-
-                shape.lineTo(deckX + 2.0, deckY - 2.0);
-                shape.lineTo(deckX - 2.0, deckY + 2.0);
-                shape.lineTo(0, 4);
-                shape.lineTo(-(deckX - 2.0), deckY + 2.0);
-                shape.lineTo(-(deckX + 2.0), deckY - 2.0);
-                shape.lineTo(-2.5, -1);
-                shape.lineTo(0, -2);
-
-                const extrudeSettings = { depth: length, bevelEnabled: false };
-                const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-                geo.translate(0, 0, -length / 2);
-
-                const mesh = new THREE.Mesh(geo, MATERIALS.engineBlock);
-                this.scene.add(mesh);
-
-                this.createIntake();
-            }
-
-            createIntake() {
-                const intakeGroup = new THREE.Group();
-                this.scene.add(intakeGroup);
-
-                // Individual Throttle Bodies (ITBs) in the valley
-                const trumpetGeo = new THREE.CylinderGeometry(0.8, 0.4, 3, 32, 1, true);
-
-                // 12 Trumpets
-                const zStart = -2.5 * SPECS.cylinderSpacing;
-
-                for (let i = 0; i < 6; i++) {
-                    const z = zStart + i * SPECS.cylinderSpacing;
-
-                    // Left
-                    const t1 = new THREE.Mesh(trumpetGeo, MATERIALS.chrome);
-                    t1.position.set(-1.0, 5, z);
-                    t1.rotation.z = -0.2;
-                    intakeGroup.add(t1);
-
-                    // Right
-                    const t2 = new THREE.Mesh(trumpetGeo, MATERIALS.chrome);
-                    t2.position.set(1.0, 5, z);
-                    t2.rotation.z = 0.2;
-                    intakeGroup.add(t2);
-                }
-            }
+            setExplode(e) { this.intake.position.y = e * 3.5; }
         }
 
         class EngineSimulation {
             constructor() {
-                this.params = {
-                    rpm: 100,
-                    exploded: 0,
-                    opacity: 0.15,
-                    autoRotate: false,
-                    wireframe: false
-                };
-                this.crankAngle = 0;
-                this.lastTime = 0;
-                this.container = document.body;
-
-                this.initScene();
-                this.initLights();
-                this.initPostProcessing();
-                this.initObjects();
-                this.initUI();
-
+                this.params = { rpm: 100, exploded: 0, cutaway: 0, autoRotate: false, wireframe: false };
+                this.crankAngle = 0; this.lastTime = 0;
+                this.initScene(); this.initLights(); this.initObjects(); this.initPost(); this.initUI();
                 this.dyno = new SimCore.Dyno('dyno-canvas', { idleRPM: 750, peakTorqueRPM: 5000, redlineRPM: 8200, peakTorque: 480, lowFrac: 0.55, highFrac: 0.78, torqueUnit: 'lb-ft', powerUnit: 'HP' });
-
                 document.getElementById('loading').style.opacity = 0;
-                this.animate(0);
+                this.animate = this.animate.bind(this); requestAnimationFrame(this.animate);
             }
-
             initScene() {
                 this.scene = new THREE.Scene();
-                this.scene.background = new THREE.Color(0x050505);
-
-                this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-                this.camera.position.set(30, 20, 30);
-
-                this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-                this.renderer.setPixelRatio(window.devicePixelRatio);
-                this.renderer.setSize(window.innerWidth, window.innerHeight);
-                this.renderer.shadowMap.enabled = true;
-                this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-                this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-                this.renderer.toneMappingExposure = 0.8;
-                this.container.appendChild(this.renderer.domElement);
-
+                this.scene.background = new THREE.Color(0x0a0d0a);
+                this.scene.fog = new THREE.Fog(0x0a0d0a, 60, 130);
+                this.camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 500);
+                this.camera.position.set(26, 16, 28);
+                this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                this.renderer.setPixelRatio(devicePixelRatio); this.renderer.setSize(innerWidth, innerHeight);
+                this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.05;
+                this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+                document.body.appendChild(this.renderer.domElement);
+                const pmrem = new THREE.PMREMGenerator(this.renderer);
+                this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
                 this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-                this.controls.enableDamping = true;
-                this.controls.target.set(0, 5, 0);
-
-                window.addEventListener('resize', this.onWindowResize.bind(this));
+                this.controls.enableDamping = true; this.controls.target.set(0, 5, 0);
+                const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x0c100c, roughness: 0.95, metalness: 0.05 }));
+                floor.rotation.x = -Math.PI / 2; floor.position.y = -5.5; floor.receiveShadow = true; this.scene.add(floor);
+                addEventListener('resize', () => this.onResize());
             }
-
             initLights() {
-                const ambientLight = new THREE.AmbientLight(0x222222);
-                this.scene.add(ambientLight);
-
-                const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5);
-                this.scene.add(hemiLight);
-
-                const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
-                dirLight.position.set(10, 20, 10);
-                dirLight.castShadow = true;
-                dirLight.shadow.mapSize.width = 2048;
-                dirLight.shadow.mapSize.height = 2048;
-                this.scene.add(dirLight);
-
-                const dirLight2 = new THREE.DirectionalLight(0xffffff, 1.5);
-                dirLight2.position.set(-10, 20, -10);
-                this.scene.add(dirLight2);
-
-                const rimLight = new THREE.SpotLight(0x4455ff, 5.0);
-                rimLight.position.set(-20, 10, -5);
-                rimLight.lookAt(0, 0, 0);
-                this.scene.add(rimLight);
-
-                const grid = new THREE.GridHelper(100, 100, 0x333333, 0x111111);
-                grid.position.y = -10;
-                this.scene.add(grid);
+                this.scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+                this.scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x101410, 0.5));
+                const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(16, 28, 18); key.castShadow = true;
+                key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -28; key.shadow.camera.right = 28; key.shadow.camera.top = 28; key.shadow.camera.bottom = -28; key.shadow.camera.far = 100;
+                this.scene.add(key);
+                const fill = new THREE.DirectionalLight(0x9db4ff, 0.8); fill.position.set(-20, 10, -8); this.scene.add(fill);
             }
-
-            initPostProcessing() {
-                this.composer = new EffectComposer(this.renderer);
-                const renderPass = new RenderPass(this.scene, this.camera);
-                this.composer.addPass(renderPass);
-
-                const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
-                bloomPass.threshold = 0.7;
-                bloomPass.strength = 0.6;
-                bloomPass.radius = 0.5;
-                this.composer.addPass(bloomPass);
-            }
-
             initObjects() {
-                this.crankshaft = new Crankshaft(this.scene);
-                this.block = new EngineBlock(this.scene);
-                this.cylinders = [];
-
-                const { cylinderSpacing, rodWidth } = SPECS;
-                const zPos = [
-                    -2.5 * cylinderSpacing,
-                    -1.5 * cylinderSpacing,
-                    -0.5 * cylinderSpacing,
-                    0.5 * cylinderSpacing,
-                    1.5 * cylinderSpacing,
-                    2.5 * cylinderSpacing
-                ];
-
-                // Firing Order: 1-7-5-11-3-9-6-12-2-8-4-10
-                // 12 cylinders. 720 deg cycle. 60 deg intervals.
-                // Cyl 1 (Right Bank 1) = 0
-                // Cyl 7 (Left Bank 1) = 60
-                // Cyl 5 (Right Bank 3) = 120
-                // ...
-
-                // Let's define banks: Right (1-6), Left (7-12).
-                // Actually standard V12 numbering varies. Let's assume:
-                // Right Bank: 1, 2, 3, 4, 5, 6 (Front to Back)
-                // Left Bank: 7, 8, 9, 10, 11, 12 (Front to Back)
-
-                // Firing Angles (Degrees)
-                const fireAngles = {
-                    1: 0,
-                    7: 60,
-                    5: 120,
-                    11: 180,
-                    3: 240,
-                    9: 300,
-                    6: 360,
-                    12: 420,
-                    2: 480,
-                    8: 540,
-                    4: 600,
-                    10: 660
-                };
-
-                // Configs
-                const configs = [];
-                for (let i = 0; i < 6; i++) {
-                    const cylNumRight = i + 1;
-                    const cylNumLeft = i + 7;
-
-                    // Right Bank
-                    configs.push({
-                        index: cylNumRight,
-                        bank: 'right',
-                        z: zPos[i] + rodWidth, // Offset slightly
-                        pinIndex: i,
-                        pinAngle: 0, // Handled by Crankshaft class logic? No, we need to pass correct phase.
-                        // Actually Crankshaft class handles the throw angles.
-                        // We just need to attach to the correct throw.
-                        // Throw indices match i (0 to 5).
-                        // But wait, V12 shares pins? Yes, usually 2 rods per journal.
-                        // So pinIndex i is correct for both.
-                        fireOffset: fireAngles[cylNumRight]
-                    });
-
-                    // Left Bank
-                    configs.push({
-                        index: cylNumLeft,
-                        bank: 'left',
-                        z: zPos[i],
-                        pinIndex: i,
-                        pinAngle: 0,
-                        fireOffset: fireAngles[cylNumLeft]
-                    });
-                }
-
-                // Note: pinAngle in PistonAssembly is relative to crank.
-                // The Crankshaft class sets the throw angle.
-                // We need to know the throw angle to pass to PistonAssembly?
-                // Or PistonAssembly calculates based on crankAngle?
-                // PistonAssembly takes `pinAngleOffset`.
-                // In Crankshaft:
-                // Throws: 0, 120, 240, 240, 120, 0.
-                const throwAngles = [0, 120, 240, 240, 120, 0].map(d => d * Math.PI / 180);
-
-                configs.forEach(cfg => {
-                    // Find throw index (0-5) based on z-position or logic
-                    // We generated them in order 0..5
-                    // The pinIndex in config is 0..5
-                    cfg.pinAngle = throwAngles[cfg.pinIndex];
-
-                    this.cylinders.push(new CylinderUnit(this.scene, cfg));
-                });
+                this.crank = new Crankshaft(this.scene); this.block = new Block(this.scene);
+                // 60° V12: pin angles at 60° steps; right bank odd, left bank even cylinders.
+                const ord = [0, 4, 2, 5, 1, 3];   // throw index order along Z
+                const rightCyl = PIN_Z.map((z, i) => ({ z, pinAngle: ord[i] * 60 * Math.PI / 180, fireOffset: (ord[i] * 120) % 720 }));
+                const leftCyl = PIN_Z.map((z, i) => ({ z, pinAngle: ord[i] * 60 * Math.PI / 180, fireOffset: (ord[i] * 120 + 60) % 720 }));
+                this.rightBank = new Bank(this.scene, +1, rightCyl);
+                this.leftBank = new Bank(this.scene, -1, leftCyl);
             }
-
+            initPost() {
+                this.composer = new EffectComposer(this.renderer);
+                this.composer.addPass(new RenderPass(this.scene, this.camera));
+                const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.5, 0.85);
+                bloom.threshold = 0.8; bloom.strength = 0.45; bloom.radius = 0.4; this.composer.addPass(bloom);
+            }
             initUI() {
                 const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-                gui.add(this.params, 'rpm', 0, 10000).name('RPM');
-                gui.add(this.params, 'exploded', 0, 5).name('Exploded View');
-                gui.add(this.params, 'opacity', 0, 1).name('Glass Opacity').onChange(v => {
-                    MATERIALS.glass.opacity = v;
-                    MATERIALS.engineBlock.opacity = v;
+                gui.add(this.params, 'rpm', 0, 8200, 1).name('RPM');
+                gui.add(this.params, 'exploded', 0, 1, 0.01).name('Exploded View');
+                gui.add(this.params, 'cutaway', 0, 1, 0.01).name('Cutaway View').onChange(v => {
+                    const o = 1 - v;
+                    SHELL_MATS.forEach(m => { m.opacity = o; m.transparent = o < 0.99; m.depthWrite = o >= 0.5; m.needsUpdate = true; });
+                    GLASS_MATS.forEach(m => { m.opacity = 0.12 + 0.12 * o; m.needsUpdate = true; });
                 });
                 gui.add(this.params, 'autoRotate').name('Auto Rotate');
-                gui.add(this.params, 'wireframe').name('Wireframe').onChange(v => {
-                    this.scene.traverse(child => {
-                        if (child.isMesh && child.material) {
-                            child.material.wireframe = v;
-                        }
-                    });
-                });
+                gui.add(this.params, 'wireframe').name('Wireframe').onChange(v => this.scene.traverse(c => { if (c.isMesh && c.material && !c.material.blending) c.material.wireframe = v; }));
             }
-
-            onWindowResize() {
-                this.camera.aspect = window.innerWidth / window.innerHeight;
-                this.camera.updateProjectionMatrix();
-                this.renderer.setSize(window.innerWidth, window.innerHeight);
-                this.composer.setSize(window.innerWidth, window.innerHeight);
-                if (this.dyno) this.dyno.resize();
+            onResize() {
+                this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+                this.renderer.setSize(innerWidth, innerHeight); this.composer.setSize(innerWidth, innerHeight);
+                if (this.dyno) this.dyno.resize?.();
             }
-
             animate(time) {
-                requestAnimationFrame(this.animate.bind(this));
-
-                const dt = (time - this.lastTime) / 1000;
-                this.lastTime = time;
-
-                const angularVelocity = (this.params.rpm * Math.PI * 2) / 60;
-                this.crankAngle += angularVelocity * dt;
-                this.crankAngle %= (Math.PI * 4);
-
-                if (this.crankshaft) this.crankshaft.update(this.crankAngle);
-
-                this.cylinders.forEach(cyl => {
-                    cyl.update(this.crankAngle, this.params.exploded);
-                });
-
-                if (this.dyno) this.dyno.update(this.params.rpm);
-
-                this.controls.autoRotate = this.params.autoRotate;
-                this.controls.autoRotateSpeed = 2.0;
-                this.controls.update();
-                this.composer.render();
+                requestAnimationFrame(this.animate);
+                const dt = Math.min((time - this.lastTime) / 1000, 0.05); this.lastTime = time;
+                this.crankAngle = (this.crankAngle + (this.params.rpm * Math.PI * 2 / 60) * dt) % (Math.PI * 4);
+                this.crank.update(this.crankAngle);
+                const e = this.params.exploded;
+                this.rightBank.update(this.crankAngle, e); this.leftBank.update(this.crankAngle, e); this.block.setExplode(e);
+                this.controls.autoRotate = this.params.autoRotate; this.controls.autoRotateSpeed = 1.5;
+                this.controls.update(); this.dyno.update(this.params.rpm); this.composer.render();
             }
         }
-
         new EngineSimulation();
-
     </script>
 </body>
 
