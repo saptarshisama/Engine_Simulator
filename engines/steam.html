@@ -64,6 +64,7 @@
     </style>
     <script
         type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+    <script src="../js/sim-core.js"></script>
 </head>
 
 <body>
@@ -77,25 +78,6 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-
-        class DynoGraph {
-            constructor(id) { this.c = document.getElementById(id); this.ctx = this.c.getContext('2d'); this.w = this.c.width = this.c.offsetWidth; this.h = this.c.height = this.c.offsetHeight; this.hist = []; }
-            update(rpm) { const t = Math.max(0, 320 - rpm * .1), hp = t * rpm / 5252; this.hist.push({ rpm, t, hp }); if (this.hist.length > 180) this.hist.shift(); this.draw(); }
-            draw() {
-                const { ctx, w, h, hist } = this; ctx.clearRect(0, 0, w, h); ctx.strokeStyle = '#0d2200'; ctx.lineWidth = 1;
-                for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 4); ctx.lineTo(w, h * i / 4); ctx.stroke(); }
-                if (hist.length < 2) return;
-                [['t', '#ffaa00', 500], ['hp', '#00aaff', 500]].forEach((def) => {
-                    const k = def[0], c = def[1], mx = def[2];
-                    ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath();
-                    hist.forEach((p, i) => { const x = (i / 180) * w, y = h - (p[k] / mx) * h; i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }); ctx.stroke();
-                });
-                const c = hist[hist.length - 1];
-                ctx.fillStyle = '#33ff00'; ctx.font = '12px monospace'; ctx.fillText(`RPM: ${Math.round(c.rpm)}`, 8, 18);
-                ctx.fillStyle = '#ffaa00'; ctx.fillText(`Torque: ${Math.round(c.t)} ft-lbs`, 8, 34);
-                ctx.fillStyle = '#00aaff'; ctx.fillText(`Power: ${Math.round(c.hp)} HP`, 8, 50);
-            }
-        }
 
         const scene = new THREE.Scene(); scene.background = new THREE.Color(0x060a06);
         const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, .1, 300);
@@ -336,16 +318,20 @@
         });
 
         /* ── GUI ── */
-        const params = { rpm: 90, autoRotate: false, wireframe: false };
-        const gui = new GUI({ title: 'Engine Controls' });
-        gui.add(params, 'rpm', 0, 350, 1).name('RPM');
+        const params = { rpm: 120, autoRotate: false, wireframe: false };
+        const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
+        gui.add(params, 'rpm', 0, 300, 1).name('RPM');
 
         gui.add(params, 'autoRotate').name('Auto Rotate');
         gui.add(params, 'wireframe').name('Wireframe').onChange(v => {
             scene.traverse(c => { if (c.isMesh && c.material) c.material.wireframe = v; });
         });
 
-        const dyno = new DynoGraph('dyno-canvas');
+        // Stationary steam engine: high low-end torque, falls off as governor closes.
+        const dyno = new SimCore.Dyno('dyno-canvas', {
+            idleRPM: 40, peakTorqueRPM: 90, redlineRPM: 280,
+            peakTorque: 340, lowFrac: 0.75, highFrac: 0.25, torqueUnit: 'lb-ft', powerUnit: 'HP'
+        });
         document.getElementById('loading').style.display = 'none';
 
         /* ── Animation ── */

@@ -32,7 +32,7 @@
                         <circle cx="11" cy="11" r="8"></circle>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
-                    <input type="text" placeholder="SEARCH_ENGINE..." aria-label="Search">
+                    <input id="engine-search" type="text" placeholder="SEARCH_ENGINE..." aria-label="Search engines" autocomplete="off">
                 </div>
                 <div class="user-profile">
                     <div class="avatar">SS</div>
@@ -44,7 +44,7 @@
             </div>
 
             <!-- Engine List -->
-            <ul id="engine-list">
+            <ul id="engine-list" aria-label="Available engines">
                 <!-- Populated by JS -->
             </ul>
 
@@ -56,29 +56,51 @@
         <!-- ── Main Content Area ── -->
         <div id="main-content">
             <div class="content-header">
-                <span>&gt; SIMULATION_OUTPUT://</span>
+                <span class="ch-prompt">&gt; SIMULATION_OUTPUT://</span>
                 <span id="active-engine-label">SELECT_ENGINE</span>
+                <span class="ch-spacer"></span>
+                <button id="reload-btn" class="hdr-btn" title="Reload simulation" aria-label="Reload simulation">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M23 4v6h-6M1 20v-6h6" />
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
+                </button>
+                <button id="fs-btn" class="hdr-btn" title="Fullscreen viewport" aria-label="Fullscreen viewport">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+                    </svg>
+                </button>
                 <span id="clock-main">00:00:00</span>
             </div>
-            <iframe id="engine-frame" src="" title="Engine Simulation"></iframe>
+
+            <div class="viewport-area">
+                <!-- Engine spec panel -->
+                <aside id="spec-panel" aria-label="Engine specifications">
+                    <div class="spec-head">&gt; SPEC_SHEET</div>
+                    <h2 id="spec-name">—</h2>
+                    <div id="spec-type" class="spec-type">—</div>
+                    <p id="spec-desc" class="spec-desc"></p>
+                    <dl id="spec-table" class="spec-table"></dl>
+                </aside>
+
+                <!-- 3D viewport + state overlays -->
+                <div id="viewport">
+                    <div id="frame-loader" class="frame-overlay">
+                        <span class="blink">&gt; SPINNING UP ENGINE</span>
+                    </div>
+                    <div id="frame-error" class="frame-overlay hidden">
+                        <span>&gt; ENGINE FAILED TO LOAD</span>
+                        <button id="retry-btn" class="hdr-btn retry">RETRY</button>
+                    </div>
+                    <iframe id="engine-frame" src="" title="Engine Simulation"></iframe>
+                </div>
+            </div>
         </div>
 
     </div>
 
     <script src="engines.js"></script>
     <script src="js/main.js"></script>
-    <script>
-        // Clock updater
-        function updateClocks() {
-            const t = new Date().toLocaleTimeString();
-            const s = document.getElementById('clock-sidebar');
-            const m = document.getElementById('clock-main');
-            if (s) s.textContent = t;
-            if (m) m.textContent = t;
-        }
-        setInterval(updateClocks, 1000);
-        updateClocks();
-    </script>
 </body>
 
 </html>
