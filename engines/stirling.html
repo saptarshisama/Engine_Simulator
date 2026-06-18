@@ -267,7 +267,7 @@
         flameMesh.position.set(0, 1.85, 0); lampG.add(flameMesh);
 
         /* ── GUI ── */
-        const params = { rpm: 600, autoRotate: false, wireframe: false };
+        const params = { rpm: 100, autoRotate: false, wireframe: false };
         const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
         gui.add(params, 'rpm', 0, 1500, 1).name('RPM');
 
