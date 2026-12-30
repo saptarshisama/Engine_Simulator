@@ -256,7 +256,10 @@
             }
             initUI() {
                 const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-                gui.add(this.params, 'rpm', 0, 8200, 1).name('RPM');
+                gui.add(this.params, 'throttle', 0, 1, 0.01).name('Throttle');
+                gui.add(this.params, 'load', 0, 1, 0.01).name('Dyno Load');
+                gui.add(this.params, 'health', 0.5, 1, 0.01).name('Condition');
+                gui.add(this.params, 'ambientC', -20, 50, 1).name('Ambient C');
                 gui.add(this.params, 'exploded', 0, 1, 0.01).name('Exploded View');
                 gui.add(this.params, 'cutaway', 0, 1, 0.01).name('Cutaway View').onChange(v => {
                     const o = 1 - v;

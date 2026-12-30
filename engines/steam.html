@@ -318,9 +318,12 @@
         });
 
         /* ── GUI ── */
-        const params = { rpm: 100, autoRotate: false, wireframe: false };
+        const params = { rpm: 100, throttle: 0.25, load: 0.35, health: 1, ambientC: 20, autoRotate: false, wireframe: false };
         const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-        gui.add(params, 'rpm', 0, 300, 1).name('RPM');
+        gui.add(params, 'throttle', 0, 1, 0.01).name('Throttle');
+        gui.add(params, 'load', 0, 1, 0.01).name('Dyno Load');
+        gui.add(params, 'health', 0.5, 1, 0.01).name('Condition');
+        gui.add(params, 'ambientC', -20, 50, 1).name('Ambient C');
 
         gui.add(params, 'autoRotate').name('Auto Rotate');
         gui.add(params, 'wireframe').name('Wireframe').onChange(v => {

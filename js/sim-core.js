@@ -67,9 +67,43 @@
     }
 
     function powerAt(spec, rpm) {
-        // HP = torque(lb-ft) * rpm / 5252. For metric specs the label changes but
-        // the constant stays; specs are tuned in lb-ft so the 5252 crossover holds.
-        return (torqueAt(spec, rpm) * rpm) / 5252;
+        // Mechanical horsepower and SI kilowatts use different constants.
+        const torque = torqueAt(spec, rpm);
+        if (spec.torqueUnit === 'N·m' || spec.powerUnit === 'kW') return torque * rpm / 9549.2966;
+        return torque * rpm / 5252;
+    }
+
+    // Small, deterministic operating model shared by every engine scene.
+    // dt is clamped so a suspended browser tab cannot produce a huge RPM jump.
+    class OperatingModel {
+        constructor(spec, options = {}) {
+            this.spec = spec;
+            this.rpm = options.rpm ?? spec.idleRPM;
+            this.throttle = options.throttle ?? 0;
+            this.load = options.load ?? 0.35;
+            this.health = options.health ?? 1;
+            this.ambientC = options.ambientC ?? 20;
+            this.thermalC = this.ambientC;
+            this.stall = false;
+        }
+        step(dt, controls = {}) {
+            dt = Math.max(0, Math.min(0.05, dt));
+            if (controls.throttle !== undefined) this.throttle = Math.max(0, Math.min(1, controls.throttle));
+            if (controls.load !== undefined) this.load = Math.max(0, Math.min(1, controls.load));
+            if (controls.health !== undefined) this.health = Math.max(0.5, Math.min(1, controls.health));
+            if (controls.ambientC !== undefined) this.ambientC = Math.max(-20, Math.min(50, controls.ambientC));
+            const idle = this.spec.idleRPM || 0;
+            const redline = this.spec.redlineRPM;
+            const target = idle + (redline - idle) * this.throttle * (1 - this.load * 0.72) * this.health;
+            const tau = target > this.rpm ? 0.32 + this.load * 0.55 : 0.65 + this.load * 0.9;
+            this.rpm += (target - this.rpm) * (1 - Math.exp(-dt / tau));
+            this.rpm = Math.max(0, Math.min(redline * 1.03, this.rpm));
+            this.stall = idle > 0 && this.rpm < idle * 0.42;
+            const heating = this.throttle * this.load * (redline ? this.rpm / redline : 0);
+            this.thermalC += (this.ambientC + 75 + heating * 75 - this.thermalC) * dt / 18;
+            const torque = torqueAt(this.spec, this.rpm) * this.health * (0.78 + this.throttle * 0.22);
+            return { rpm: this.rpm, torque, power: powerAt(this.spec, this.rpm) * this.health, throttle: this.throttle, load: this.load, thermalC: this.thermalC, stall: this.stall };
+        }
     }
 
     class Dyno {
@@ -241,5 +275,35 @@
         return gui;
     }
 
-    global.SimCore = { Dyno, themeGUI, torqueAt, powerAt, THEME };
+    function addOperatingControls(gui, params, spec, onStep) {
+        params.throttle = params.throttle ?? 0.25;
+        params.load = params.load ?? 0.35;
+        params.health = params.health ?? 1;
+        params.ambientC = params.ambientC ?? 20;
+        gui.add(params, 'throttle', 0, 1, 0.01).name('Throttle');
+        gui.add(params, 'load', 0, 1, 0.01).name('Dyno Load');
+        gui.add(params, 'health', 0.5, 1, 0.01).name('Condition');
+        gui.add(params, 'ambientC', -20, 50, 1).name('Ambient °C');
+        const model = new OperatingModel(spec, params);
+        const step = model.step.bind(model);
+        model.step = (dt, controls) => { const v = step(dt, controls); params.rpm = v.rpm; if (onStep) onStep(v); return v; };
+        return model;
+    }
+
+    function attachOperatingModel(params, dyno) {
+        params.throttle = params.throttle ?? 0.25; params.load = params.load ?? 0.35;
+        params.health = params.health ?? 1; params.ambientC = params.ambientC ?? 20;
+        const model = new OperatingModel(dyno.spec, { rpm: dyno.spec.idleRPM, ...params });
+        const panel = document.createElement('div');
+        Object.assign(panel.style, { position: 'absolute', left: '14px', bottom: '14px', zIndex: 20, padding: '9px 12px', color: '#33ff00', background: 'rgba(0,0,0,.88)', border: '1px solid #1ea300', font: '12px Courier New,monospace', pointerEvents: 'none', lineHeight: '1.6' });
+        panel.setAttribute('aria-live', 'polite'); document.body.appendChild(panel);
+        let elapsed = 0, peakPower = 0;
+        return { step(dt) {
+            const v = model.step(dt, params); params.rpm = v.rpm; elapsed += dt; peakPower = Math.max(peakPower, v.power);
+            panel.innerHTML = `RPM ${Math.round(v.rpm)} · TORQUE ${v.torque.toFixed(0)} ${dyno.spec.torqueUnit}<br>POWER ${v.power.toFixed(0)} ${dyno.spec.powerUnit} · PEAK ${peakPower.toFixed(0)}<br>TEMP ${v.thermalC.toFixed(0)}°C · LOAD ${(v.load*100).toFixed(0)}% · ${v.stall?'STALL RISK':'RUNNING'}`;
+            return v;
+        }, exportCSV() { return `elapsed_s,rpm,throttle,load,health,ambient_c\n${elapsed.toFixed(1)},${model.rpm.toFixed(0)},${params.throttle},${params.load},${params.health},${params.ambientC}\n`; } };
+    }
+
+    global.SimCore = { Dyno, themeGUI, torqueAt, powerAt, OperatingModel, addOperatingControls, attachOperatingModel, THEME };
 })(window);
