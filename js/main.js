@@ -9,6 +9,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const engines = window.AVAILABLE_ENGINES || [];
     let activeEngine = null;
+    let startupTimer = 0;
+    let failureTimer = 0;
 
     /* ── Sidebar collapse ── */
     let isCollapsed = localStorage.getItem('leftRailCollapsed') === 'true';
@@ -92,7 +94,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     /* ── Load an engine ── */
-    function loadEngine(engine) {
+    function loadEngine(engine, forceReload = false) {
+        clearTimeout(startupTimer);
+        clearTimeout(failureTimer);
         activeEngine = engine;
 
         engineList.querySelectorAll('.engine-item').forEach(item => {
@@ -110,7 +114,28 @@ document.addEventListener('DOMContentLoaded', () => {
         errorOverlay.classList.add('hidden');
         loader.classList.remove('hidden');
         engineFrame.classList.remove('ready');
-        engineFrame.src = `${engine.path}?t=${Date.now()}`;
+        // Keep the iframe document cacheable. Repeated engine visits can reuse its
+        // module graph and Three.js resources instead of downloading them again.
+        if (forceReload || engineFrame.dataset.enginePath !== engine.path) {
+            engineFrame.dataset.enginePath = engine.path;
+            engineFrame.src = forceReload ? `${engine.path}?reload=${Date.now()}` : engine.path;
+            // Reveal the iframe document promptly so its own initialization message
+            // is visible while module imports and WebGL setup finish.
+            startupTimer = setTimeout(() => {
+                if (activeEngine !== engine) return;
+                loader.classList.add('hidden');
+                engineFrame.classList.add('ready');
+            }, 900);
+            failureTimer = setTimeout(() => {
+                if (activeEngine !== engine) return;
+                loader.classList.add('hidden');
+                errorOverlay.classList.remove('hidden');
+            }, 25000);
+        } else {
+            // Reload stays an explicit action; selecting the active engine is instant.
+            loader.classList.add('hidden');
+            engineFrame.classList.add('ready');
+        }
     }
 
     function renderSpecPanel(engine) {
@@ -130,6 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
     engineFrame.addEventListener('load', () => {
         // src='' also fires load; ignore until a real engine is set.
         if (!activeEngine) return;
+        clearTimeout(startupTimer);
+        clearTimeout(failureTimer);
         loader.classList.add('hidden');
         engineFrame.classList.add('ready');
     });
@@ -138,10 +165,10 @@ document.addEventListener('DOMContentLoaded', () => {
         errorOverlay.classList.remove('hidden');
     });
     document.getElementById('retry-btn').addEventListener('click', () => {
-        if (activeEngine) loadEngine(activeEngine);
+        if (activeEngine) loadEngine(activeEngine, true);
     });
     document.getElementById('reload-btn').addEventListener('click', () => {
-        if (activeEngine) loadEngine(activeEngine);
+        if (activeEngine) loadEngine(activeEngine, true);
     });
 
     /* ── Fullscreen viewport ── */

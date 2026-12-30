@@ -64,7 +64,7 @@
     </style>
     <script
         type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
-    <script src="../js/sim-core.js"></script>
+    <script src="../js/sim-core.js?v=3"></script>
 </head>
 
 <body>
@@ -86,7 +86,7 @@
         camera.position.set(0, 10, 28);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
         renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.3;
         document.body.appendChild(renderer.domElement);
@@ -267,12 +267,10 @@
         flameMesh.position.set(0, 1.85, 0); lampG.add(flameMesh);
 
         /* ── GUI ── */
-        const params = { rpm: 100, throttle: 0.25, load: 0.35, health: 1, ambientC: 20, autoRotate: false, wireframe: false };
+        const params = { rpm: 100, throttle: 0.05, load: 0.02, health: 1, ambientC: 20, autoRotate: false, wireframe: false };
         const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-        gui.add(params, 'throttle', 0, 1, 0.01).name('Throttle');
-        gui.add(params, 'load', 0, 1, 0.01).name('Dyno Load');
-        gui.add(params, 'health', 0.5, 1, 0.01).name('Condition');
-        gui.add(params, 'ambientC', -20, 50, 1).name('Ambient C');
+        SimCore.addOperatingControls(gui, params);
+        
 
         gui.add(params, 'autoRotate').name('Auto Rotate');
         gui.add(params, 'wireframe').name('Wireframe').onChange(v => {
@@ -284,6 +282,7 @@
             idleRPM: 200, peakTorqueRPM: 700, redlineRPM: 1500,
             peakTorque: 14, lowFrac: 0.45, highFrac: 0.45, torqueUnit: 'lb-ft', powerUnit: 'HP'
         });
+        const operating = SimCore.attachOperatingModel(params, dyno);
         document.getElementById('loading').style.display = 'none';
 
         /* ─── Animation helpers ─── */
@@ -303,6 +302,7 @@
         function animate(time) {
             requestAnimationFrame(animate);
             const dt = Math.min((time - lastTime) / 1000, .05); lastTime = time;
+            operating.step(dt);
             crankAngle += (params.rpm * Math.PI * 2 / 60) * dt;
 
             // ── Flywheel rotates around Z ──
@@ -366,7 +366,7 @@
 
             if (params.autoRotate) controls.azimuthAngle += .002;
             controls.update();
-            dyno.update(params.rpm);
+            dyno.update(params.rpm, operating.last);
             renderer.render(scene, camera);
         }
         animate(0);

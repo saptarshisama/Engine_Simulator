@@ -64,7 +64,7 @@
     </style>
     <script
         type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
-    <script src="../js/sim-core.js"></script>
+    <script src="../js/sim-core.js?v=3"></script>
 </head>
 
 <body>
@@ -83,7 +83,7 @@
         const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, .1, 300);
         camera.position.set(-4, 14, 38);
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight);
         renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
         document.body.appendChild(renderer.domElement);
@@ -318,12 +318,10 @@
         });
 
         /* ── GUI ── */
-        const params = { rpm: 100, throttle: 0.25, load: 0.35, health: 1, ambientC: 20, autoRotate: false, wireframe: false };
+        const params = { rpm: 100, throttle: 0.05, load: 0.02, health: 1, ambientC: 20, autoRotate: false, wireframe: false };
         const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-        gui.add(params, 'throttle', 0, 1, 0.01).name('Throttle');
-        gui.add(params, 'load', 0, 1, 0.01).name('Dyno Load');
-        gui.add(params, 'health', 0.5, 1, 0.01).name('Condition');
-        gui.add(params, 'ambientC', -20, 50, 1).name('Ambient C');
+        SimCore.addOperatingControls(gui, params);
+        
 
         gui.add(params, 'autoRotate').name('Auto Rotate');
         gui.add(params, 'wireframe').name('Wireframe').onChange(v => {
@@ -335,6 +333,7 @@
             idleRPM: 40, peakTorqueRPM: 90, redlineRPM: 280,
             peakTorque: 340, lowFrac: 0.75, highFrac: 0.25, torqueUnit: 'lb-ft', powerUnit: 'HP'
         });
+        const operating = SimCore.attachOperatingModel(params, dyno);
         document.getElementById('loading').style.display = 'none';
 
         /* ── Animation ── */
@@ -344,6 +343,7 @@
         function animate(time) {
             requestAnimationFrame(animate);
             const dt = Math.min((time - lastTime) / 1000, .05); lastTime = time;
+            operating.step(dt);
             crankAngle += (params.rpm * Math.PI * 2 / 60) * dt;
 
             /* ── Flywheel ── */
@@ -402,7 +402,7 @@
 
             if (params.autoRotate) controls.azimuthAngle += .002;
             controls.update();
-            dyno.update(params.rpm);
+            dyno.update(params.rpm, operating.last);
             renderer.render(scene, camera);
         }
         animate(0);

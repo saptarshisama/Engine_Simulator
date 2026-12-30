@@ -75,7 +75,7 @@
             }
         }
     </script>
-    <script src="../js/sim-core.js"></script>
+    <script src="../js/sim-core.js?v=3"></script>
 </head>
 
 <body>
@@ -452,6 +452,7 @@
                 this.initUI();
 
                 this.dyno = new SimCore.Dyno('dyno-canvas', { idleRPM: 550, peakTorqueRPM: 1900, redlineRPM: 2900, peakTorque: 1450, lowFrac: 0.65, highFrac: 0.72, torqueUnit: 'lb-ft', powerUnit: 'HP' });
+                this.operating = SimCore.attachOperatingModel(this.params, this.dyno);
 
                 document.getElementById('loading').style.opacity = 0;
                 this.animate(0);
@@ -465,10 +466,12 @@
                 this.camera.position.set(0, 0, 60);
 
                 this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-                this.renderer.setPixelRatio(window.devicePixelRatio);
+                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
                 this.renderer.setSize(window.innerWidth, window.innerHeight);
                 this.renderer.shadowMap.enabled = true;
                 this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = true;
                 this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
                 this.renderer.toneMappingExposure = 1.0;
                 this.container.appendChild(this.renderer.domElement);
@@ -555,7 +558,7 @@
 
             initUI() {
                 const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-                gui.add(this.params, 'rpm', 0, 3000).name('RPM');
+                SimCore.addOperatingControls(gui, this.params);
                 gui.add(this.params, 'opacity', 0, 1).name('Glass Opacity').onChange(v => {
                     MATERIALS.glass.opacity = v;
                     MATERIALS.propeller.opacity = Math.max(0.1, v); // Keep prop slightly visible
@@ -581,9 +584,10 @@
             animate(time) {
                 requestAnimationFrame(this.animate.bind(this));
 
-                const dt = (time - this.lastTime) / 1000;
+                const dt = Math.min(0.05, Math.max(0, (time - this.lastTime) / 1000));
                 this.lastTime = time;
 
+                this.operating.step(Math.min(0.05, Math.max(0, dt)));
                 const angularVelocity = (this.params.rpm * Math.PI * 2) / 60;
                 this.crankAngle += angularVelocity * dt;
                 this.crankAngle %= (Math.PI * 4);
@@ -596,7 +600,7 @@
                     cyl.update(this.crankAngle);
                 });
 
-                if (this.dyno) this.dyno.update(this.params.rpm);
+                if (this.dyno) this.dyno.update(this.params.rpm, this.operating.last);
 
                 this.controls.autoRotate = this.params.autoRotate;
                 this.controls.update();

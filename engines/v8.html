@@ -74,7 +74,7 @@
             }
         }
     </script>
-    <script src="../js/sim-core.js"></script>
+    <script src="../js/sim-core.js?v=3"></script>
 </head>
 
 <body>
@@ -95,7 +95,6 @@
         import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
         import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
         import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
         /* ============================================================
          * SPECS — proportions (inches). 90° V; banks at ±45° from vertical.
@@ -406,6 +405,7 @@
                 this.initUI();
 
                 this.dyno = new SimCore.Dyno('dyno-canvas', { idleRPM: 800, peakTorqueRPM: 3600, redlineRPM: 6500, peakTorque: 420, lowFrac: 0.62, highFrac: 0.68, torqueUnit: 'lb-ft', powerUnit: 'HP' });
+                this.operating = SimCore.attachOperatingModel(this.params, this.dyno);
                 document.getElementById('loading').style.opacity = 0;
                 this.animate = this.animate.bind(this);
                 requestAnimationFrame(this.animate);
@@ -420,17 +420,16 @@
                 this.camera.position.set(24, 16, 26);
 
                 this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-                this.renderer.setPixelRatio(devicePixelRatio);
+                this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
                 this.renderer.setSize(innerWidth, innerHeight);
                 this.renderer.shadowMap.enabled = true;
                 this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = true;
                 this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
                 this.renderer.toneMappingExposure = 1.05;
                 this.renderer.outputColorSpace = THREE.SRGBColorSpace;
                 document.body.appendChild(this.renderer.domElement);
-
-                const pmrem = new THREE.PMREMGenerator(this.renderer);
-                this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
                 this.controls = new OrbitControls(this.camera, this.renderer.domElement);
                 this.controls.enableDamping = true;
@@ -448,7 +447,7 @@
                 this.scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x101410, 0.5));
                 const key = new THREE.DirectionalLight(0xffffff, 2.4);
                 key.position.set(14, 26, 16); key.castShadow = true;
-                key.shadow.mapSize.set(2048, 2048);
+                key.shadow.mapSize.set(1024, 1024);
                 key.shadow.camera.left = -25; key.shadow.camera.right = 25;
                 key.shadow.camera.top = 25; key.shadow.camera.bottom = -25; key.shadow.camera.far = 90;
                 this.scene.add(key);
@@ -488,10 +487,8 @@
 
             initUI() {
                 const gui = SimCore.themeGUI(new GUI({ title: 'Engine Controls' }));
-                gui.add(this.params, 'throttle', 0, 1, 0.01).name('Throttle');
-                gui.add(this.params, 'load', 0, 1, 0.01).name('Dyno Load');
-                gui.add(this.params, 'health', 0.5, 1, 0.01).name('Condition');
-                gui.add(this.params, 'ambientC', -20, 50, 1).name('Ambient C');
+                SimCore.addOperatingControls(gui, this.params);
+
                 gui.add(this.params, 'exploded', 0, 1, 0.01).name('Exploded View');
                 gui.add(this.params, 'cutaway', 0, 1, 0.01).name('Cutaway View')
                     .onChange(v => {
@@ -522,6 +519,7 @@
             animate(time) {
                 requestAnimationFrame(this.animate);
                 const dt = Math.min((time - this.lastTime) / 1000, 0.05); this.lastTime = time;
+                this.operating.step(dt);
                 this.crankAngle = (this.crankAngle + (this.params.rpm * Math.PI * 2 / 60) * dt) % (Math.PI * 4);
 
                 this.crank.update(this.crankAngle);
@@ -533,7 +531,7 @@
                 this.controls.autoRotate = this.params.autoRotate;
                 this.controls.autoRotateSpeed = 1.5;
                 this.controls.update();
-                this.dyno.update(this.params.rpm);
+                this.dyno.update(this.params.rpm, this.operating.last);
                 this.composer.render();
             }
         }
