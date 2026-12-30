@@ -118,7 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // module graph and Three.js resources instead of downloading them again.
         if (forceReload || engineFrame.dataset.enginePath !== engine.path) {
             engineFrame.dataset.enginePath = engine.path;
-            engineFrame.src = forceReload ? `${engine.path}?reload=${Date.now()}` : engine.path;
+            engineFrame.src = forceReload ? `${engine.path}?reload=${Date.now()}` : `${engine.path}?v=4`;
             // Reveal the iframe document promptly so its own initialization message
             // is visible while module imports and WebGL setup finish.
             startupTimer = setTimeout(() => {
